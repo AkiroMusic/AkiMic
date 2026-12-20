@@ -15,10 +15,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import winreg
 import zipfile
 
+from .. import APP_NAME
 from .base import BasePlatform
 
 _SETUP_EXE = "VBCABLE_Setup_x64.exe"
@@ -57,8 +59,10 @@ public class MMDeviceEnumeratorComObject { }
 public class AkimicAudio {
     public static string GetDefaultAudioEndpoint() {
         var enumerator = new MMDeviceEnumeratorComObject() as IMMDeviceEnumerator;
-        enumerator.GetDefaultAudioEndpoint(0, 0, out IMMDevice dev);
-        dev.GetId(out string id);
+        IMMDevice dev;
+        enumerator.GetDefaultAudioEndpoint(0, 0, out dev);
+        string id;
+        dev.GetId(out id);
         return id;
     }
 }
@@ -79,28 +83,50 @@ internal interface IPolicyConfig {
     int SetDefaultEndpoint(string wszDeviceId, uint role);
 }
 public class AkimicPolicy {
-    public static void SetDefaultDevice(string deviceId) {
+    public static void SetDefaultDevice() {
+        string deviceId = Environment.GetEnvironmentVariable("AKIMIC_DEFAULT_DEVICE_ID");
+        if (string.IsNullOrEmpty(deviceId)) {
+            throw new InvalidOperationException("AKIMIC_DEFAULT_DEVICE_ID is not set");
+        }
         IPolicyConfig p = (IPolicyConfig)new _CPolicyConfigClient();
+        // role 0 (eConsole) and role 1 (eMultimedia) only — role 2
+        // (eCommunications) is a separate default device on this machine
         p.SetDefaultEndpoint(deviceId, 0);
         p.SetDefaultEndpoint(deviceId, 1);
-        p.SetDefaultEndpoint(deviceId, 2);
     }
 }
 "@
-[AkimicPolicy]::SetDefaultDevice('{__DEVICE_ID__}')
+[AkimicPolicy]::SetDefaultDevice()
 """
 
 
-def _run_ps(code: str, timeout: int = 120) -> str | None:
+def _run_ps(code: str, timeout: int = 120, env: dict | None = None) -> str | None:
     try:
         proc = subprocess.run(
             ["powershell", "-NoProfile", "-Command", code],
             capture_output=True, text=True, timeout=timeout,
             creationflags=subprocess.CREATE_NO_WINDOW,
+            env=env,
         )
         return proc.stdout.strip() if proc.returncode == 0 else None
     except (OSError, subprocess.TimeoutExpired):
         return None
+
+
+# Process-wide cache for the Win32_SoundDevice probe (each query spawns
+# PowerShell, ~1s): /api/platform is reachable from the LAN page and must not
+# trigger a fresh PowerShell spawn per request. TTL ~10s; install/uninstall
+# and the readiness pollers force a refresh via _invalidate_sound_cache() /
+# force=True.
+_SOUND_CACHE_TTL = 10.0
+_sound_cache_lock = threading.Lock()
+_sound_cache: tuple[float, list[str]] | None = None
+
+
+def _invalidate_sound_cache() -> None:
+    global _sound_cache
+    with _sound_cache_lock:
+        _sound_cache = None
 
 
 def _safe_extract(zf: zipfile.ZipFile, dest: str) -> None:
@@ -207,17 +233,29 @@ class WindowsPlatform(BasePlatform):
         except Exception:
             return False
 
-    def _sound_devices(self) -> list[str]:
-        try:
-            proc = subprocess.run(
-                ["powershell", "-NoProfile", "-Command",
-                 "Get-CimInstance Win32_SoundDevice | Select-Object -ExpandProperty Name"],
-                capture_output=True, text=True, timeout=30,
-                creationflags=subprocess.CREATE_NO_WINDOW,
-            )
-            return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
-        except (OSError, subprocess.TimeoutExpired):
-            return []
+    def _sound_devices(self, force: bool = False) -> list[str]:
+        global _sound_cache
+        # lock held across the query so concurrent callers never spawn
+        # parallel PowerShell processes
+        with _sound_cache_lock:
+            if not force and _sound_cache is not None:
+                ts, cached = _sound_cache
+                if (time.monotonic() - ts) < _SOUND_CACHE_TTL:
+                    return list(cached)
+            try:
+                proc = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command",
+                     "Get-CimInstance Win32_SoundDevice | Select-Object -ExpandProperty Name"],
+                    capture_output=True, text=True, timeout=30,
+                    creationflags=subprocess.CREATE_NO_WINDOW,
+                )
+                devices = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+            except (OSError, subprocess.TimeoutExpired):
+                # transient failure: do not cache an empty result for 10s
+                devices = []
+                return devices
+            _sound_cache = (time.monotonic(), list(devices))
+            return devices
 
     def _get_default_playback_id(self) -> str:
         return _run_ps(_PS_GET_DEFAULT, timeout=30) or ""
@@ -225,7 +263,10 @@ class WindowsPlatform(BasePlatform):
     def _set_default_playback(self, device_id: str) -> bool:
         if not device_id:
             return False
-        return _run_ps(_PS_SET_DEFAULT.replace("{__DEVICE_ID__}", device_id), timeout=30) is not None
+        # the device id travels via the environment — never interpolated
+        # into the PowerShell command text
+        env = {**os.environ, "AKIMIC_DEFAULT_DEVICE_ID": device_id}
+        return _run_ps(_PS_SET_DEFAULT, timeout=30, env=env) is not None
 
     def _driver_zip_path(self) -> str:
         if getattr(sys, "frozen", False):
@@ -236,8 +277,8 @@ class WindowsPlatform(BasePlatform):
 
     # --- BasePlatform ----------------------------------------------------
 
-    def _cable_in_sound_devices(self) -> bool:
-        return any(name == "VB-Audio Virtual Cable" for name in self._sound_devices())
+    def _cable_in_sound_devices(self, force: bool = False) -> bool:
+        return any(name == "VB-Audio Virtual Cable" for name in self._sound_devices(force=force))
 
     def is_driver_installed(self) -> bool:
         """True only when the real audio device is enumerable. Registry traces
@@ -249,10 +290,20 @@ class WindowsPlatform(BasePlatform):
         """Poll until the virtual device shows up after the installer exits."""
         deadline = time.time() + timeout_s
         while time.time() < deadline:
-            if self._cable_in_sound_devices():
+            if self._cable_in_sound_devices(force=True):
                 return True
             time.sleep(1)
-        return self.is_driver_installed()
+        return self._cable_in_sound_devices(force=True)
+
+    def _wait_for_device_removed(self, timeout_s: int = 20) -> bool:
+        """Poll until the virtual device is gone after the uninstaller exits.
+        Always queries fresh (bypasses the sound-device cache)."""
+        deadline = time.time() + timeout_s
+        while time.time() < deadline:
+            if not self._cable_in_sound_devices(force=True):
+                return True
+            time.sleep(1)
+        return not self._cable_in_sound_devices(force=True)
 
     def cleanup_rename_residue(self) -> tuple[bool, str]:
         """Restore any capture endpoint left renamed to "AkiMic Output".
@@ -278,7 +329,11 @@ class WindowsPlatform(BasePlatform):
                                 continue
                             with winreg.OpenKey(ek, "Properties") as pk:
                                 desc = str(winreg.QueryValueEx(pk, _PKEY_DESC)[0])
-                                friendly = str(winreg.QueryValueEx(pk, _PKEY_FRIENDLY)[0])
+                                try:
+                                    friendly = str(winreg.QueryValueEx(pk, _PKEY_FRIENDLY)[0])
+                                except OSError:
+                                    # most endpoints have no explicit FriendlyName
+                                    friendly = ""
                     except OSError:
                         continue
                     if _RENAME_RESIDUE not in desc.lower() and _RENAME_RESIDUE not in friendly.lower():
@@ -303,7 +358,9 @@ class WindowsPlatform(BasePlatform):
             return False, f"registry error: {e}"
 
     def install_driver(self) -> tuple[bool, str]:
+        _invalidate_sound_cache()
         if self.is_driver_installed():
+            _invalidate_sound_cache()
             return True, "already_installed"
 
         zip_path = self._driver_zip_path()
@@ -311,14 +368,19 @@ class WindowsPlatform(BasePlatform):
             return False, "driver package missing: " + zip_path
 
         old_default = self._get_default_playback_id()
+        if not old_default:
+            print(f"[{APP_NAME}] could not read current default playback device; "
+                  "default-speaker restore skipped")
         ok, msg = False, ""
         try:
             ok, msg = self._run_installer(zip_path)
         finally:
             # the vendor installer may promote itself to default speaker even
             # when it fails — restore the previous device on every outcome
+            # (role 0/1 only; the communications default is left untouched)
             if old_default and not self._set_default_playback(old_default):
                 msg = (msg or "") + " (warning: could not restore the previous default speaker)"
+            _invalidate_sound_cache()
         return ok, msg
 
     def _run_installer(self, zip_path: str) -> tuple[bool, str]:
@@ -347,17 +409,22 @@ class WindowsPlatform(BasePlatform):
                 # Elevate through PowerShell; the packaged exe has uac-admin,
                 # this branch only covers bare dev runs. The path travels via
                 # an env var — never interpolated into the command text.
+                # Wrapper failures (UAC cancelled, Start-Process throws) exit
+                # 99 instead of silently succeeding with $p = $null.
                 proc = subprocess.run(
                     ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command",
-                     '$p = Start-Process -FilePath $env:AKIMIC_INSTALLER_PATH '
+                     'try { $p = Start-Process -FilePath $env:AKIMIC_INSTALLER_PATH '
                      '-ArgumentList "-i -h" -Verb RunAs -Wait -WindowStyle Hidden '
-                     "-PassThru; exit $p.ExitCode"],
+                     "-PassThru -ErrorAction Stop; if ($null -eq $p) { exit 99 }; "
+                     "exit $p.ExitCode } catch { exit 99 }"],
                     capture_output=True, timeout=300,
                     creationflags=subprocess.CREATE_NO_WINDOW,
                     env={**os.environ, "AKIMIC_INSTALLER_PATH": setup},
                 )
                 ok = proc.returncode in (0, 1)
 
+            if proc.returncode == 99:
+                return False, "elevation cancelled or failed"
             if not ok:
                 return False, f"installer exited with code {proc.returncode}"
 
@@ -372,6 +439,7 @@ class WindowsPlatform(BasePlatform):
     def uninstall_driver(self) -> tuple[bool, str]:
         if not os.path.exists(_UNINSTALLER_PATH):
             return False, "uninstaller not found (already removed manually?)"
+        _invalidate_sound_cache()
         try:
             if self.is_admin():
                 proc = subprocess.run(
@@ -380,20 +448,33 @@ class WindowsPlatform(BasePlatform):
                 )
                 code = proc.returncode
             else:
+                # same env-var transport (never interpolate the path) and
+                # same exit-99 wrapper as the installer branch
                 proc = subprocess.run(
                     ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command",
-                     f'$p = Start-Process -FilePath "{_UNINSTALLER_PATH}" -ArgumentList "-u -h" '
-                     f"-Verb RunAs -Wait -WindowStyle Hidden -PassThru; exit $p.ExitCode"],
+                     'try { $p = Start-Process -FilePath $env:AKIMIC_UNINSTALLER_PATH '
+                     '-ArgumentList "-u -h" -Verb RunAs -Wait -WindowStyle Hidden '
+                     "-PassThru -ErrorAction Stop; if ($null -eq $p) { exit 99 }; "
+                     "exit $p.ExitCode } catch { exit 99 }"],
                     capture_output=True, timeout=300,
                     creationflags=subprocess.CREATE_NO_WINDOW,
+                    env={**os.environ, "AKIMIC_UNINSTALLER_PATH": _UNINSTALLER_PATH},
                 )
                 code = proc.returncode
 
+            if code == 99:
+                return False, "elevation cancelled or failed"
             if code in (0, 1, 2):
-                return True, "uninstalled"
+                # exit codes are only candidates for success — the device
+                # state is authoritative
+                if self._wait_for_device_removed():
+                    return True, "uninstalled"
+                return False, "uninstaller finished but the device is still present (try again or reboot)"
             return False, f"uninstaller exited with code {code}"
         except Exception as e:
             return False, f"uninstall error: {e}"
+        finally:
+            _invalidate_sound_cache()
 
     def get_post_install_warning(self) -> str:
         return ""

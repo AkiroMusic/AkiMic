@@ -9,8 +9,8 @@
 
 **AkiMic** turns your phone into a wireless microphone for your Windows PC. Audio streams over LAN WebRTC straight into a virtual audio device — one click to set up, nothing to install on the phone: scan a QR code, tap once, talk.
 
-> **v1.0.1 — Security & reliability hardening**
-> Authenticated pairing (the QR carries a per-run secret), loopback-only management APIs, fixed the audio lifecycle bug behind "connected but silent", ICE queueing on both ends, firewall rules cleaned up on exit.
+> **v1.0.3 — Final stable release**
+> Last planned release. It rolls up the v1.0.2 / v1.0.3 hardening: supply-chain verification with a pinned Authenticode publisher, reconnect and state-lock race fixes, plus the closing fixes — default-speaker recovery, elevation/uninstall criteria, LAN-only firewall migration, GET authentication, i18n/status display, device default routing, Chinese-hostname certificates and VU reset. No further updates are planned; the code stays open source, downloadable and forkable.
 
 ## Download
 
@@ -22,9 +22,9 @@ Requires the free [VB-CABLE](https://vb-audio.com/Cable/) virtual audio device �
 
 ---
 
-Turn your phone into your PC's wireless microphone — one click, over LAN WebRTC, with an Aurora Glass UI.
+Turn your phone into your PC's wireless microphone — one click, over LAN WebRTC, with an Aurora Dusk UI.
 
-AkiMic is a personal rewrite inspired by [ZeroMic](https://github.com/hypixice/ZeroMic) (GPL-3.0). No app needed on the phone: scan a QR code, tap once, talk.
+AkiMic is a modified and rewritten personal version based on [ZeroMic](https://github.com/hypixice/ZeroMic) by Hypixice Studio (GPL-3.0); modifications started in 2026-11 and continue through v1.0.3 (2026-12) — see [LICENSE](LICENSE) and [NOTICE](NOTICE). No app needed on the phone: scan a QR code, tap once, talk.
 
 ## Features
 
@@ -71,6 +71,21 @@ build.bat
 
 Output: `release\AkiMic.exe` (kept current). PyInstaller work dirs are cleaned up automatically. The exe requests admin via its manifest and bundles the web UI + VB-CABLE setup.
 
+## Testing
+
+Run from the repository root (with `.venv` set up as above; Node.js is only needed for the `node --check` syntax checks):
+
+```bash
+.venv/Scripts/python scripts/test_signaling.py
+.venv/Scripts/python scripts/smoke_test.py
+.venv/Scripts/python scripts/test_authenticode.py
+node --check webui/assets/desktop.js
+node --check webui/assets/mobile.js
+.venv/Scripts/python -m py_compile akimic/*.py akimic/driver/*.py main.py
+```
+
+`test_authenticode.py` runs on Windows only. Its real VB-CABLE installer pass path needs the zip locally — set `AKIMIC_VBCABLE_ZIP` or keep `REF-ZeroMic-main/drivers/vbcable.zip` — otherwise that path prints SKIP instead of failing.
+
 ## Usage
 
 1. Run AkiMic (as admin).
@@ -90,16 +105,22 @@ Output: `release\AkiMic.exe` (kept current). PyInstaller work dirs are cleaned u
 ## Project layout
 
 ```
-akimic/           Python package (server, driver, tray, settings, net, main)
+akimic/           Python package (server, driver, tray, settings, net, main, certs)
 webui/            desktop + mobile pages, shared tokens.css, lang packs
 assets/           vbcable.zip, icon-src.png + generated icon.ico/icon.png
 release/          latest packaged AkiMic.exe (mirrored on every build)
-scripts/          make_icon.py, smoke_test.py
+scripts/          cleanup_endpoint_name.py, make_icon.py, smoke_test.py, test_authenticode.py, test_signaling.py
 ```
+
+- `cleanup_endpoint_name.py` — one-off repair for old "AkiMic Output" rename residue (needs an elevated shell to write the registry).
+- `make_icon.py` — generates `assets/icon.png` and `assets/icon.ico` from `assets/icon-src.png`.
+- `smoke_test.py` — boots the real server in isolation and requests every page and API endpoint.
+- `test_signaling.py` — signaling and HTTP auth matrix tests.
+- `test_authenticode.py` — Windows driver-signature verification integration test.
 
 ## License
 
-GPL-3.0 (see `LICENSE`). Inspired by ZeroMic by Hypixice Studio; VB-CABLE is a separate donationware product by VB-Audio.
+GPL-3.0 (see [LICENSE](LICENSE) and [NOTICE](NOTICE)). AkiMic is a modified and rewritten personal version based on ZeroMic by Hypixice Studio (GPL-3.0, https://github.com/hypixice/ZeroMic); modifications began in 2026-11 and run through v1.0.3 (2026-12). VB-CABLE is a separate donationware product by VB-Audio (Vincent Burel), distributed under its own terms.
 
 ---
 
@@ -107,8 +128,8 @@ GPL-3.0 (see `LICENSE`). Inspired by ZeroMic by Hypixice Studio; VB-CABLE is a s
 
 **AkiMic** 把手机变成 Windows 电脑的无线麦克风：音频经局域网 WebRTC 直连进虚拟声卡——一键配置，手机无需安装任何 App：扫码、点一下、开说。
 
-> **v1.0.1 —— 安全与可靠性加固**
-> 扫码配对带一次性配对密钥、管理接口仅限本机、修复"已连接但无音频"的生命周期缺陷、两端 ICE 排队、退出时清理防火墙规则。
+> **v1.0.3 —— 最终稳定版**
+> 计划中的最后一个版本。汇总 v1.0.2 / v1.0.3 的关键加固：固定 Authenticode 发布者的供应链校验、自动重连与状态锁竞态修复，以及收官修复——默认扬声器恢复、提权/卸载判据、仅限局域网（LAN-only）防火墙迁移、GET 认证、i18n/状态显示、设备默认路由、证书中文主机名与 VU 重置。后续不再更新；代码保持开源、可下载、可 fork。
 
 ## 下载
 
@@ -120,9 +141,9 @@ GPL-3.0 (see `LICENSE`). Inspired by ZeroMic by Hypixice Studio; VB-CABLE is a s
 
 ---
 
-把手机变成电脑的无线麦克风——一键启动、局域网 WebRTC、Aurora Glass 界面。
+把手机变成电脑的无线麦克风——一键启动、局域网 WebRTC、Aurora Dusk 界面。
 
-AkiMic 参考开源项目 [ZeroMic](https://github.com/hypixice/ZeroMic)（GPL-3.0）为个人使用重写。手机无需装任何 App：扫码、点一下、开说。
+AkiMic 是基于 Hypixice Studio 的 [ZeroMic](https://github.com/hypixice/ZeroMic)（GPL-3.0）修改并重写而来的个人版本，修改始于 2026-11，至 2026-12 v1.0.3，见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。手机无需装任何 App：扫码、点一下、开说。
 
 ## 特性
 
@@ -169,6 +190,21 @@ build.bat
 
 输出：`release\AkiMic.exe`（保持最新），PyInstaller 中间目录构建后自动清理。exe 的 manifest 自动请求管理员，内嵌网页与 VB-CABLE 安装包。
 
+## 测试
+
+在仓库根目录执行（`.venv` 按上文准备好；Node.js 仅用于 `node --check` 语法检查）：
+
+```bash
+.venv/Scripts/python scripts/test_signaling.py
+.venv/Scripts/python scripts/smoke_test.py
+.venv/Scripts/python scripts/test_authenticode.py
+node --check webui/assets/desktop.js
+node --check webui/assets/mobile.js
+.venv/Scripts/python -m py_compile akimic/*.py akimic/driver/*.py main.py
+```
+
+`test_authenticode.py` 仅在 Windows 运行。真实 VB-CABLE 安装包验签通过路径需要本地有安装包：设置环境变量 `AKIMIC_VBCABLE_ZIP`，或保留 `REF-ZeroMic-main/drivers/vbcable.zip`——否则该路径打印 SKIP 而不判失败。
+
 ## 使用
 
 1. 以管理员运行 AkiMic。
@@ -188,13 +224,30 @@ build.bat
 ## 项目布局
 
 ```
-akimic/           Python 包（server / driver / tray / settings / net / main）
+akimic/           Python 包（server / driver / tray / settings / net / main / certs）
 webui/            桌面端 + 手机端页面、共享 tokens.css、语言包
 assets/           vbcable.zip、icon-src.png 及生成的 icon.ico / icon.png
 release/          最新打包的 AkiMic.exe（每次构建自动同步）
-scripts/          make_icon.py、smoke_test.py
+scripts/          cleanup_endpoint_name.py、make_icon.py、smoke_test.py、test_authenticode.py、test_signaling.py
 ```
+
+- `cleanup_endpoint_name.py`——一次性修复旧版 "AkiMic Output" 改名残留（需管理员权限写注册表）。
+- `make_icon.py`——从 `assets/icon-src.png` 生成 `assets/icon.png` 与 `assets/icon.ico`。
+- `smoke_test.py`——隔离启动真实服务器并请求全部页面与 API。
+- `test_signaling.py`——信令与 HTTP 鉴权矩阵测试。
+- `test_authenticode.py`——Windows 驱动签名校验集成测试。
 
 ## 许可
 
-GPL-3.0（见 `LICENSE`）。参考 Hypixice Studio 的 ZeroMic 重写；VB-CABLE 为 VB-Audio 的捐赠软件，版权归其所有。
+GPL-3.0（见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)）。AkiMic 是基于 Hypixice Studio 的 ZeroMic（GPL-3.0，https://github.com/hypixice/ZeroMic）修改/重写而来的个人版本，修改始于 2026-11，至 2026-12 v1.0.3。VB-CABLE 为 VB-Audio（Vincent Burel）的独立捐赠软件，按其自身条款分发。
+
+---
+
+## Version history / 版本历史
+
+- v1.0.0 (2026-11-09) — Initial release: phone as a wireless microphone over LAN WebRTC, QR pairing, automatic VB-CABLE setup. / 首个版本：手机经局域网 WebRTC 作为电脑无线麦克风，扫码配对，自动安装 VB-CABLE。
+- v1.0.1 (2026-11-10) — Security & reliability hardening: authenticated pairing, loopback-only management APIs, audio lifecycle and ICE queue fixes. / 安全与可靠性加固：扫码配对鉴权、管理接口仅限本机、音频生命周期与 ICE 队列修复。
+- v1.0.2 (2026-11-10) — Second hardening round: state locks, dual-token settings auth, per-rule firewall ownership, strict origin checks, Authenticode publisher pin. / 第二轮加固：状态锁、双 token 设置鉴权、防火墙规则逐条归属、严格 Origin 校验、Authenticode 发布者锁定。
+- v1.0.3 (2026-12) — Final stable release / 最终稳定版: Authenticode enum + publisher pin, reconnect/state-lock fixes, default-speaker recovery, elevation/uninstall criteria, LAN-only firewall migration, GET auth, i18n/status display, device default routing, Chinese-hostname certificates, VU reset.
+
+Full changelog: [CHANGELOG.md](CHANGELOG.md) · attribution and modification notice: [NOTICE](NOTICE).

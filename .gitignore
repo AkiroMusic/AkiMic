@@ -10,9 +10,15 @@ dist/
 # Runtime artifacts
 settings.json
 *.log
+*.pem
+*.tmp
+.akimic-write-test
 
 # Reference project (kept read-only, never tracked)
 REF-ZeroMic-main/
 
 # Local security-scanner cache (Mimosa hook)
 .mimosa/
+
+# Local tooling (workflow drafts/runs, UI screenshots)
+.zcode/

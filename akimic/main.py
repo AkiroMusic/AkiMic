@@ -15,7 +15,7 @@ import threading
 
 from . import APP_NAME, __version__, certs, net
 from .driver import get_platform
-from .server import ServerContext, start_server_thread
+from .server import ServerContext, start_server_thread, stop_server
 from .settings import Settings
 from .tray import Tray
 
@@ -58,9 +58,10 @@ def run() -> None:
 
     lan_ip = net.get_lan_ip()
     # pick the port BEFORE touching the firewall: if no port is free we bail
-    # out without ever creating rules
+    # out without ever creating rules. The listening socket stays open and is
+    # handed to the server (no close-then-rebind race with another process).
     try:
-        port = net.find_free_port()
+        port, listener = net.bind_server_socket(start=net.PORT_RANGE_START)
     except RuntimeError as e:
         _alert(APP_NAME, f"{APP_NAME} could not find a free port:\n{e}")
         return
@@ -99,16 +100,51 @@ def run() -> None:
 
     pairing_secret = secrets.token_urlsafe(32)
     desktop_token = secrets.token_urlsafe(32)
-    ctx = ServerContext(settings=settings, platform=platform, port=port, lan_ip=lan_ip,
-                        fw_ok=fw_ok, ssl_cert=ssl_cert, ssl_key=ssl_key,
-                        pairing_secret=pairing_secret, desktop_token=desktop_token)
-    socketio = start_server_thread(ctx)
-    # confirm OUR server (health endpoint) is actually listening — never a
-    # blind sleep, and another HTTPS service on the port is detected
-    ready, ready_msg = net.wait_server_ready(port, timeout=12)
-    if not ready:
+
+    # Try up to 3 candidate ports. Each attempt binds its own exclusive
+    # listener; a failed start/readiness probe stops the old server (which
+    # releases its socket) before moving on to the next port. ctx.port always
+    # matches the port actually being served (origin check depends on it).
+    socketio = None
+    ctx = None
+    last_err = ""
+    max_attempts = 3
+    for attempt in range(max_attempts):
+        ctx = ServerContext(settings=settings, platform=platform, port=port, lan_ip=lan_ip,
+                            fw_ok=fw_ok, ssl_cert=ssl_cert, ssl_key=ssl_key,
+                            pairing_secret=pairing_secret, desktop_token=desktop_token)
+        try:
+            socketio = start_server_thread(ctx, listener)
+            listener = None  # ownership moved to the server
+        except Exception as e:
+            last_err = str(e)
+            print(f"[{APP_NAME}] server start failed on port {port}: {e}")
+            try:
+                if listener is not None:
+                    listener.close()
+            except OSError:
+                pass
+            listener = None
+            socketio = None
+        if socketio is not None:
+            # confirm OUR server (health endpoint) is actually listening —
+            # never a blind sleep, and another HTTPS service on the port is
+            # detected
+            ready, ready_msg = net.wait_server_ready(port, timeout=12)
+            if ready:
+                break
+            last_err = ready_msg
+            stop_server(socketio)
+            socketio = None
+        if attempt + 1 < max_attempts:
+            try:
+                port, listener = net.bind_server_socket(start=port + 1, end=net.PORT_RANGE_END)
+            except RuntimeError as e:
+                last_err = str(e)
+                break
+    if socketio is None:
         _rollback_startup()
-        _alert(APP_NAME, f"{APP_NAME} server failed to start:\n{ready_msg}")
+        _alert(APP_NAME, f"{APP_NAME} server failed to start:\n{last_err}")
         return
 
     # everything after this point is GUI assembly — a failure here is still

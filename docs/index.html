@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AkiMic — Wireless Microphone for Windows</title>
+<meta name="description" content="AkiMic turns your phone into a wireless microphone for your Windows PC over LAN WebRTC — no app on the phone, one click, nothing through external servers. v1.0.3 final stable release.">
+<meta property="og:title" content="AkiMic — Wireless Microphone for Windows">
+<meta property="og:description" content="Turn your phone into your PC's wireless microphone over LAN WebRTC — no app on the phone, one click. v1.0.3 final stable release.">
+<meta property="og:url" content="https://akiromusic.github.io/AkiMic/">
+
+<!-- Optional web fonts: the page stays fully readable without them -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300..700&family=IBM+Plex+Mono:wght@400;600&family=Plus+Jakarta+Sans:ital,wght@0,300..800;1,300..800&display=swap" rel="stylesheet">
+
+<link rel="stylesheet" href="assets/tokens.css">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="aurora-bg"></div>
+<div class="aurora-sweep"></div>
+<div class="star-field"></div>
+<div class="noise-overlay"></div>
+
+<header class="site-nav material-frosted">
+  <a class="brand" href="#"><span class="star"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0c.9 6.5 4.6 10.2 12 12-7.4 1.8-11.1 5.5-12 12-.9-6.5-4.6-10.2-12-12C7.4 10.2 11.1 6.5 12 0z"/></svg></span>AkiMic</a>
+  <nav>
+    <a href="#features">Features</a>
+    <a href="#how">How it works</a>
+    <a href="#docs">Docs</a>
+    <a href="https://github.com/AkiroMusic/AkiMic" class="nav-keep">GitHub ↗</a>
+  </nav>
+</header>
+
+<main class="wrap">
+
+  <section class="hero">
+    <div class="hero-card panel-contrast material-film flow-nebula spring-in">
+      <div class="eyebrow"><span class="star"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0c.9 6.5 4.6 10.2 12 12-7.4 1.8-11.1 5.5-12 12-.9-6.5-4.6-10.2-12-12C7.4 10.2 11.1 6.5 12 0z"/></svg></span>Wireless Microphone · Windows 10 / 11</div>
+      <h1>Aki<span class="grad-text">Mic</span></h1>
+      <p class="tagline">Turn your phone into your PC's wireless microphone — one click, over LAN WebRTC, with an Aurora Dusk UI. Nothing to install on the phone: scan a QR code, tap once, talk.</p>
+      <div class="badge-row"><span class="badge">Version <b>v1.0.3 — Final stable release</b></span><span class="badge">Platform <b>Windows 10 / 11</b></span><span class="badge">Transport <b>LAN WebRTC</b></span><span class="badge">License <b>GPL-3.0</b></span></div>
+      <p class="release-note"><b>Final stable release.</b> No further updates are planned. The code stays open source — downloadable, inspectable and forkable under GPL-3.0.</p>
+      <div class="cta-row">
+          <a class="btn btn-primary" href="https://github.com/AkiroMusic/AkiMic/releases/latest/download/AkiMic.exe">Download AkiMic.exe</a>
+          <a class="btn btn-ghost" href="https://github.com/AkiroMusic/AkiMic">Source code</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="features">
+    <div class="block-head">
+      <div class="eyebrow"><span class="star"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0c.9 6.5 4.6 10.2 12 12-7.4 1.8-11.1 5.5-12 12-.9-6.5-4.6-10.2-12-12C7.4 10.2 11.1 6.5 12 0z"/></svg></span>Features</div>
+      <h2>What it does</h2>
+      <p class="sub">AkiMic streams your phone's microphone over the local network straight into a virtual audio device on the PC, so any games, voice or meeting app can pick it up as a normal microphone. Everything runs on your own Wi-Fi — audio never leaves the LAN.</p>
+    </div>
+    <div class="feature-grid">
+          <article class="feature-card material-liquid double-bezel spring-in wide" style="animation-delay:80ms"><div class="f-icon">⚡</div><h3>One-click flow</h3><p>Launch, and everything else is automatic: driver check and silent install on first run, LAN-only firewall rules, a persistent trusted certificate, QR pairing, device matching, and default-speaker protection with automatic restore.</p></article>
+          <article class="feature-card material-liquid double-bezel spring-in" style="animation-delay:140ms"><div class="f-icon">🌌</div><h3>Aurora Dusk UI</h3><p>Built on the Aki Design System with flat rendering: the Aurora Dusk palette, clean panels, 4 switchable color packs, real RMS level meters and a round-trip latency readout.</p></article>
+          <article class="feature-card material-liquid double-bezel spring-in" style="animation-delay:200ms"><div class="f-icon">🔄</div><h3>Auto-reconnect</h3><p>The phone page automatically re-negotiates WebRTC when it wakes up and after Wi-Fi hiccups; the desktop resets cleanly when the phone leaves.</p></article>
+          <article class="feature-card material-liquid double-bezel spring-in" style="animation-delay:260ms"><div class="f-icon">💾</div><h3>Persistent settings</h3><p>Language, theme, gains and output device are saved next to the exe in <code>settings.json</code> — portable-style, no registry.</p></article>
+          <article class="feature-card material-liquid double-bezel spring-in" style="animation-delay:320ms"><div class="f-icon">📌</div><h3>System tray</h3><p>Minimize to tray, mute from the tray, single-instance guard that brings the existing window back instead of launching a duplicate.</p></article>
+          <article class="feature-card material-liquid double-bezel spring-in" style="animation-delay:380ms"><div class="f-icon">🔒</div><h3>Hardened pairing</h3><p>Authenticated pairing with a per-run secret carried by the QR code, loopback-only management APIs, LAN-only firewall rules and a pinned Authenticode publisher for the bundled driver installer.</p></article>
+    </div>
+  </section>
+
+  <section class="block" id="how">
+    <div class="block-head">
+      <div class="eyebrow"><span class="star"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0c.9 6.5 4.6 10.2 12 12-7.4 1.8-11.1 5.5-12 12-.9-6.5-4.6-10.2-12-12C7.4 10.2 11.1 6.5 12 0z"/></svg></span>How it works</div>
+      <h2>Audio never passes through Python</h2>
+      <p class="sub">Python only handles signaling (Socket.IO), the bundled UI, driver management and the window shell. The audio path is direct: the phone browser captures the microphone, WebRTC sends it peer-to-peer over the LAN to WebView2, and Web Audio routes it into CABLE Input. VB-CABLE loops it back out as CABLE Output, which apps select as their microphone.</p>
+    </div>
+    <div class="diagram-wing">
+      <div class="code-card panel-contrast material-liquid spring-in" style="animation-delay:80ms">
+        <div class="code-title"><span class="dot"></span>audio path</div>
+<pre>Phone browser (mic) ──WebRTC P2P over LAN──▶ Desktop WebView2 ──Web Audio──▶ "CABLE Input"
+                                                                              │
+                                              VB-CABLE virtual device ◀──────┘
+                                                                              │
+Apps (games / voice apps) pick "CABLE Output" as microphone ◀────────────────┘</pre>
+      </div>
+    </div>
+    <div class="qs-grid">
+      <div class="qs-steps material-liquid double-bezel spring-in">
+        <ol><li><b>Run AkiMic.exe</b> as administrator — the manifest requests elevation; first run sets up the virtual device.</li><li><b>Scan the QR</b> with your phone on the same Wi-Fi and accept the self-signed certificate warning once.</li><li><b>Tap the mic button</b> on the phone page — streaming starts automatically.</li><li>In your app, select <b>CABLE Output (VB-Audio Virtual Cable)</b> as the microphone input.</li></ol>
+      </div>
+      <div class="detail-card material-liquid double-bezel spring-in" style="animation-delay:120ms">
+        <table class="detail-table"><thead><tr><th>Requirement</th><th>Detail</th></tr></thead><tbody>
+          <tr><td>OS</td><td>Windows 10 / 11 with WebView2 Runtime (preinstalled on current builds)</td></tr>
+          <tr><td>Network</td><td>Phone and PC on the same Wi-Fi (client-isolated APs won't work — use a hotspot)</td></tr>
+          <tr><td>Privileges</td><td>Run as administrator so firewall rules, certificate trust and first-run driver install apply</td></tr>
+          <tr><td>Virtual device</td><td>VB-CABLE — detected and installed automatically on first launch</td></tr>
+          <tr><td>Phone</td><td>Any modern browser — no app to install</td></tr>
+        </tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="docs">
+    <div class="block-head">
+      <div class="eyebrow"><span class="star"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0c.9 6.5 4.6 10.2 12 12-7.4 1.8-11.1 5.5-12 12-.9-6.5-4.6-10.2-12-12C7.4 10.2 11.1 6.5 12 0z"/></svg></span>Docs &amp; source</div>
+      <h2>Everything lives in the repository</h2>
+    </div>
+    <div class="qs-grid">
+      <div class="code-card panel-contrast spring-in">
+        <div class="code-title"><span class="dot"></span>download &amp; repository</div>
+<pre># Download the latest release (portable single exe)
+https://github.com/AkiroMusic/AkiMic/releases/latest/download/AkiMic.exe
+
+# Repository and source code
+https://github.com/AkiroMusic/AkiMic</pre>
+      </div>
+      <div class="detail-card material-liquid double-bezel spring-in" style="animation-delay:80ms">
+        <table class="detail-table"><thead><tr><th>Document</th><th>Content</th></tr></thead><tbody>
+          <tr><td><a href="https://github.com/AkiroMusic/AkiMic/blob/main/README.md">README.md</a></td><td>Overview, install, usage, troubleshooting, project layout, testing</td></tr>
+          <tr><td><a href="https://github.com/AkiroMusic/AkiMic/blob/main/CHANGELOG.md">CHANGELOG.md</a></td><td>Release notes, version history</td></tr>
+          <tr><td><a href="https://github.com/AkiroMusic/AkiMic/blob/main/NOTICE">NOTICE</a></td><td>Attribution and modification notice</td></tr>
+          <tr><td><a href="https://github.com/AkiroMusic/AkiMic/blob/main/LICENSE">LICENSE</a></td><td>GNU General Public License v3.0</td></tr>
+        </tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <div class="hairline"></div>
+
+  <section class="block i18n-cn" id="中文" lang="zh-CN">
+    <div class="block-head">
+      <div class="eyebrow"><span class="star"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0c.9 6.5 4.6 10.2 12 12-7.4 1.8-11.1 5.5-12 12-.9-6.5-4.6-10.2-12-12C7.4 10.2 11.1 6.5 12 0z"/></svg></span>无线麦克风 · Windows 10 / 11</div>
+      <h2>把手机变成电脑的无线麦克风</h2>
+      <p class="sub">AkiMic 把手机上的麦克风经局域网 WebRTC 直连进电脑的虚拟声卡——一键配置，手机无需安装任何 App：扫码、点一下、开说。所有数据只走你自己的 Wi-Fi，音频不出局域网。当前版本 <b>v1.0.3 —— 最终稳定版</b>，后续停止更新；代码保持开源，可下载、可查看、可 fork（GPL-3.0）。</p>
+    </div>
+    <div class="feature-grid">
+          <article class="feature-card material-liquid double-bezel spring-in" style="animation-delay:80ms"><div class="f-icon">⚡</div><h3>一键流程</h3><p>启动后全自动：驱动检测与首跑静默安装、仅限局域网的防火墙规则、持久化受信任证书、扫码配对、设备匹配、默认扬声器保护与自动恢复。</p></article>
+          <article class="feature-card material-liquid double-bezel spring-in" style="animation-delay:140ms"><div class="f-icon">🌌</div><h3>Aurora Dusk 界面</h3><p>基于 Aki 设计系统、平面化渲染：Aurora Dusk 配色、干净面板、4 套可切换配色、真实 RMS 电平表、往返延迟显示。</p></article>
+          <article class="feature-card material-liquid double-bezel spring-in" style="animation-delay:200ms"><div class="f-icon">🔄</div><h3>自动重连</h3><p>手机页面唤醒或 Wi-Fi 抖动后自动重建 WebRTC；手机离开时桌面端干净复位。</p></article>
+          <article class="feature-card material-liquid double-bezel spring-in" style="animation-delay:260ms"><div class="f-icon">💾</div><h3>设置持久化</h3><p>语言、主题、增益与输出设备保存在 exe 旁的 <code>settings.json</code>，绿色便携。</p></article>
+          <article class="feature-card material-liquid double-bezel spring-in" style="animation-delay:320ms"><div class="f-icon">📌</div><h3>系统托盘</h3><p>最小化到托盘，托盘可静音，单实例保护——再次启动会唤回已有窗口而不是新开进程。</p></article>
+          <article class="feature-card material-liquid double-bezel spring-in" style="animation-delay:380ms"><div class="f-icon">🔒</div><h3>加固配对</h3><p>二维码携带一次性配对密钥的鉴权配对、管理接口仅限本机、仅限局域网的防火墙规则、驱动安装包固定 Authenticode 发布者。</p></article>
+    </div>
+    <div class="block-head" style="margin-top:var(--space-8)">
+      <div class="eyebrow"><span class="star"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0c.9 6.5 4.6 10.2 12 12-7.4 1.8-11.1 5.5-12 12-.9-6.5-4.6-10.2-12-12C7.4 10.2 11.1 6.5 12 0z"/></svg></span>工作原理</div>
+      <h2>音频不经过 Python</h2>
+      <p class="sub">Python 只负责信令（Socket.IO）、内置网页、驱动管理与窗口壳；音频路径是直连的：手机浏览器采集麦克风，经局域网 WebRTC 点对点到 WebView2，再由 Web Audio 送进 CABLE Input；VB-CABLE 环回为 CABLE Output，游戏 / 语音软件把它当成麦克风输入即可。</p>
+    </div>
+    <div class="qs-grid">
+      <div class="qs-steps material-liquid double-bezel spring-in">
+        <ol><li><b>以管理员运行 AkiMic.exe</b>——manifest 自动请求提权，首跑自动配置虚拟设备。</li><li><b>手机扫码</b>（与电脑同一 Wi-Fi），首次接受一次自签名证书提示。</li><li><b>点按手机页面上的麦克风按钮</b>，自动开始推流。</li><li>在软件里把麦克风输入设为 <b>CABLE Output (VB-Audio Virtual Cable)</b>。</li></ol>
+      </div>
+      <div class="detail-card material-liquid double-bezel spring-in" style="animation-delay:120ms">
+        <table class="detail-table"><thead><tr><th>要求</th><th>说明</th></tr></thead><tbody>
+          <tr><td>系统</td><td>Windows 10 / 11 + WebView2 Runtime（新版系统自带）</td></tr>
+          <tr><td>网络</td><td>手机与电脑同一 Wi-Fi（公共 AP 若开启客户端隔离，可改用手机热点）</td></tr>
+          <tr><td>权限</td><td>以管理员运行，防火墙规则、证书信任与首跑驱动安装才会生效</td></tr>
+          <tr><td>虚拟声卡</td><td>VB-CABLE——首次启动自动检测并安装</td></tr>
+          <tr><td>手机端</td><td>任意现代浏览器，无需安装 App</td></tr>
+        </tbody></table>
+      </div>
+    </div>
+    <div class="block-head" style="margin-top:var(--space-8)">
+      <div class="eyebrow"><span class="star"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0c.9 6.5 4.6 10.2 12 12-7.4 1.8-11.1 5.5-12 12-.9-6.5-4.6-10.2-12-12C7.4 10.2 11.1 6.5 12 0z"/></svg></span>文档与源码</div>
+      <h2>说明都在仓库里</h2>
+      <p class="sub"><a href="https://github.com/AkiroMusic/AkiMic/releases/latest/download/AkiMic.exe">下载最新版 AkiMic.exe</a> · <a href="https://github.com/AkiroMusic/AkiMic/blob/main/README.md">README.md</a> · <a href="https://github.com/AkiroMusic/AkiMic/blob/main/CHANGELOG.md">CHANGELOG.md</a> · <a href="https://github.com/AkiroMusic/AkiMic/blob/main/NOTICE">NOTICE</a> · <a href="https://github.com/AkiroMusic/AkiMic/blob/main/LICENSE">LICENSE</a></p>
+    </div>
+  </section>
+
+  <footer class="site-footer">
+    <div class="footer-row material-liquid">
+      <div>
+        <a class="brand" href="#"><span class="star"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0c.9 6.5 4.6 10.2 12 12-7.4 1.8-11.1 5.5-12 12-.9-6.5-4.6-10.2-12-12C7.4 10.2 11.1 6.5 12 0z"/></svg></span>AkiMic</a>
+        <p class="footer-meta" style="margin-top:var(--space-3);max-width:360px">AkiMic is a modified and rewritten personal version based on ZeroMic by Hypixice Studio (GPL-3.0, https://github.com/hypixice/ZeroMic); modifications started in 2026-11 and continue through v1.0.3 (2026-12). VB-CABLE is a separate donationware product by VB-Audio.</p>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/AkiroMusic/AkiMic/releases/latest/download/AkiMic.exe">Download AkiMic.exe ↗</a>
+        <a href="https://github.com/AkiroMusic/AkiMic">Source code ↗</a>
+        <a href="https://github.com/AkiroMusic/AkiMic/blob/main/CHANGELOG.md">Changelog ↗</a>
+        <a href="https://github.com/AkiroMusic/AkiMic/blob/main/NOTICE">Notice ↗</a>
+      </div>
+      <div class="footer-links">
+        <a href="https://akiromusic.com/">akiromusic.com ↗</a>
+        <a href="https://github.com/AkiroMusic">GitHub Profile ↗</a>
+        <a href="https://akiromusic.github.io/">All project sites ↗</a>
+      </div>
+    </div>
+    <p class="footer-meta">© 2026 Akiro · GPL-3.0 licensed. Built with the Aurora Dusk design system.</p>
+  </footer>
+
+</main>
+</body>
+</html>

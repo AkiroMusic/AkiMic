@@ -3,6 +3,12 @@
 
 const $ = (id) => document.getElementById(id);
 
+// Sentinel for "system default speaker" in the output-device select. Never a
+// real enumerateDevices() deviceId; shared by loadDevices (default option),
+// the legacy 'default' save migration, applySink, and the loadLang label
+// refresh so the default option text follows language switches.
+const DEFAULT_DEVICE = '__akimic_default__';
+
 const S = {
   info: null, settings: {}, platform: null,
   lang: 'en_us', theme: 'dark', i18n: {},
@@ -11,8 +17,9 @@ const S = {
   rafId: 0, statsTimer: 0, statsLevel: 0,
   rttEma: null, lossEma: null, lastLost: null, lastRecv: null,
   streamId: null, pendingIce: [], pairUrl: '', desktopToken: '', desktopJoined: false,
-  muted: false, playing: false, phoneHere: false,
-  devices: [], selectedDevice: 'default', micLabel: '',
+  muted: false, playing: false, phoneHere: false, phonePill: 'waiting',
+  devices: [], selectedDevice: DEFAULT_DEVICE, micLabel: '',
+  overlayRetry: null,
 };
 
 const rtcConfig = { iceServers: [] };
@@ -23,6 +30,10 @@ function t(key) { return S.i18n[key] || key; }
 
 function applyI18n() {
   document.querySelectorAll('[data-i18n]').forEach((el) => {
+    // status pills carry live state text rendered by renderPills(); static
+    // i18n must never clobber it on a language switch
+    if (el.id === 'phone-pill-text' || el.id === 'stream-pill-text'
+        || el.id === 'mic-pill-text') return;
     const key = el.getAttribute('data-i18n');
     if (!S.i18n[key]) return;
     const target = el.getAttribute('data-i18n-target');
@@ -34,6 +45,14 @@ function applyI18n() {
   renderFooter();
 }
 
+function refreshDeviceDefaultLabel() {
+  const sel = $('device-select');
+  if (!sel) return;
+  for (const opt of sel.options) {
+    if (opt.value === DEFAULT_DEVICE) { opt.textContent = t('d_device_default'); break; }
+  }
+}
+
 async function loadLang(code) {
   try {
     const res = await fetch(`/lang/${code}.json?t=${Date.now()}`);
@@ -41,6 +60,8 @@ async function loadLang(code) {
     S.i18n = await res.json();
     S.lang = code;
     applyI18n();
+    renderPills();               // re-render live pill text in the new language
+    refreshDeviceDefaultLabel(); // default option label only — no re-enumeration
     api('/api/settings', 'POST', { lang: code });
     api('/api/lang', 'POST', { lang: code });       // tray strings
   } catch (e) { console.warn('lang load failed', code, e); }
@@ -60,7 +81,8 @@ async function api(url, method = 'GET', body = null) {
       headers,
       body: body ? JSON.stringify(body) : undefined,
     });
-    return await res.json();
+    // non-2xx (403 local-only, 404, 400…) is a failure, never a truthy body
+    return res.ok ? await res.json() : null;
   } catch (e) { return null; }
 }
 
@@ -99,8 +121,12 @@ function cycleTheme() {
 /* ---------- UI state ---------- */
 
 function setPhonePill(state) {
+  S.phonePill = state === 'good' ? 'good' : state === 'bad' ? 'bad' : 'waiting';
   const pill = $('phone-pill');
-  pill.className = `pill ${state === 'good' ? 'good' : state === 'bad' ? 'bad' : 'waiting'}`;
+  pill.className = `pill ${S.phonePill}`;
+  $('phone-pill-text').textContent = S.phonePill === 'good'
+    ? t('d_status_connected')
+    : S.phonePill === 'bad' ? t('d_status_reconnect') : t('d_status_waiting');
 }
 
 function setStreamPill(state) {
@@ -127,22 +153,25 @@ function showWaitPanel(show) {
 const MIC_ON = '<path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/>';
 const MIC_OFF = '<line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="23"/>';
 
+function renderPills() {
+  setPhonePill(S.phonePill);
+  setMicPill(!S.playing ? 'idle' : S.muted ? 'muted' : 'live');
+  setStreamPill(S.playing ? (S.muted ? 'muted' : 'live') : 'idle');
+}
+
 function updateMicUI() {
   const btn = $('mic-btn'), icon = $('mic-icon');
   if (!S.playing) {
     btn.className = 'mic-btn';
     icon.innerHTML = MIC_ON;
-    setMicPill('idle');
   } else if (S.muted) {
     btn.className = 'mic-btn muted';
     icon.innerHTML = MIC_OFF;
-    setMicPill('muted');
   } else {
     btn.className = 'mic-btn live';
     icon.innerHTML = MIC_ON;
-    setMicPill('live');
   }
-  setStreamPill(S.playing ? (S.muted ? 'muted' : 'live') : 'idle');
+  renderPills();
 }
 
 function renderFooter() {
@@ -166,6 +195,12 @@ function buildVuMeter() {
     seg.className = 'vu-seg';
     box.appendChild(seg);
   }
+}
+
+function resetVuMeter() {
+  const box = $('vu-meter');
+  if (!box) return;
+  for (const seg of box.children) seg.className = 'vu-seg';
 }
 
 function vuLoop() {
@@ -233,11 +268,11 @@ async function loadDevices() {
   sel.innerHTML = '';
 
   const optDefault = document.createElement('option');
-  optDefault.value = 'default';
+  optDefault.value = DEFAULT_DEVICE;
   optDefault.textContent = t('d_device_default');
   sel.appendChild(optDefault);
 
-  let autoPick = 'default';
+  let autoPick = DEFAULT_DEVICE;
   const keyword = (S.platform && S.platform.driver_match_keyword) || 'cable input';
   S.devices.forEach((d) => {
     const opt = document.createElement('option');
@@ -248,24 +283,36 @@ async function loadDevices() {
   });
 
   const saved = S.settings.output_device_id;
-  sel.value = saved && S.devices.some((d) => d.deviceId === saved) ? saved : autoPick;
+  // legacy saves (pre-sentinel) stored the literal 'default' — migrate it.
+  // An explicit sentinel save beats autoPick; an empty save keeps autoPick.
+  if (saved === DEFAULT_DEVICE || saved === 'default') {
+    sel.value = DEFAULT_DEVICE;
+  } else if (saved && S.devices.some((d) => d.deviceId === saved)) {
+    sel.value = saved;
+  } else {
+    sel.value = autoPick;
+  }
   S.selectedDevice = sel.value;
   applySink();
 }
 
 async function applySink() {
-  if (!S.audioCtx || !S.selectedDevice || S.selectedDevice === 'default') {
-    return true;  // system default routing: nothing explicit to set
-  }
-  if (typeof S.audioCtx.setSinkId !== 'function') return false;  // unsupported
+  if (!S.audioCtx) return true;
+  // system default routing (empty string per W3C) — must still be applied so
+  // an earlier explicit sinkId is cleared when the user switches back
+  const wantsDefault = S.selectedDevice === DEFAULT_DEVICE
+    || S.selectedDevice === '' || S.selectedDevice === 'default';
+  const sinkId = wantsDefault ? '' : S.selectedDevice;
+  // default routing needs no setSinkId at all; an explicit device does
+  if (typeof S.audioCtx.setSinkId !== 'function') return wantsDefault;
   try {
-    await S.audioCtx.setSinkId(S.selectedDevice);
+    await S.audioCtx.setSinkId(sinkId);
     return true;
   } catch (e) {
     // one retry — the device list can lag a fresh stream briefly
     await new Promise((r) => setTimeout(r, 500));
     try {
-      await S.audioCtx.setSinkId(S.selectedDevice);
+      await S.audioCtx.setSinkId(sinkId);
       return true;
     } catch (e2) {
       return false;
@@ -292,6 +339,7 @@ function disposeAudioGraph() {
   S.rttEma = null; S.lossEma = null; S.lastLost = null; S.lastRecv = null;
   $('rtt-value').textContent = '—';
   $('loss-value').textContent = '—';
+  resetVuMeter();
   updateMicUI();
 }
 
@@ -436,7 +484,6 @@ function connectSocket() {
     if (data.role !== 'mobile') return;
     S.phoneHere = true;
     setPhonePill('good');
-    $('phone-pill-text').textContent = t('d_status_connected');
     showWaitPanel(false);
   });
 
@@ -444,7 +491,6 @@ function connectSocket() {
     if (data.role !== 'mobile') return;
     S.phoneHere = false;
     setPhonePill('bad');
-    $('phone-pill-text').textContent = t('d_status_reconnect');
     showWaitPanel(true);
     fullTeardown();
   });
@@ -467,12 +513,10 @@ function connectSocket() {
     if (data.mobile_online && !S.phoneHere) {
       S.phoneHere = true;
       setPhonePill('good');
-      $('phone-pill-text').textContent = t('d_status_connected');
       showWaitPanel(false);
     } else if (!data.mobile_online && S.phoneHere) {
       S.phoneHere = false;
       setPhonePill('bad');
-      $('phone-pill-text').textContent = t('d_status_reconnect');
       showWaitPanel(true);
       fullTeardown();
     }
@@ -484,7 +528,6 @@ function connectSocket() {
     if (S.phoneHere) fullTeardown();
     S.phoneHere = false;
     setPhonePill('bad');
-    $('phone-pill-text').textContent = t('d_status_reconnect');
     showWaitPanel(true);
   });
 
@@ -513,24 +556,26 @@ function setOverlay(state, titleKey, descText) {
   ov.hidden = false;
   ov.className = `overlay ${state}`;
   $('install-spinner').style.display = state === 'busy' ? 'block' : 'none';
-  $('install-ok').className = state === 'ok' ? 'result-icon ok' : 'result-icon';
-  $('install-err').className = state === 'err' ? 'result-icon err' : 'result-icon';
+  // SVGElement.className is a read-only SVGAnimatedString — set the attribute
+  $('install-ok').setAttribute('class', state === 'ok' ? 'result-icon ok' : 'result-icon');
+  $('install-err').setAttribute('class', state === 'err' ? 'result-icon err' : 'result-icon');
   $('install-title').textContent = t(titleKey);
   if (descText !== undefined) $('install-desc').textContent = descText;
   $('install-retry').hidden = state !== 'err';
 }
 
 async function runInstall() {
+  S.overlayRetry = runInstall;
   setOverlay('busy', 'd_install_title');
   const res = await api('/api/driver/install', 'POST');
   if (res && res.success) {
-    S.platform.driver_installed = true;
+    if (S.platform) S.platform.driver_installed = true;
     renderFooter();
     $('btn-uninstall').hidden = false;
     setOverlay('ok', 'd_install_success');
     loadDevices();
     setTimeout(() => { $('overlay-install').hidden = true; }, 1400);
-    const warn = S.platform.post_install_warning;
+    const warn = S.platform && S.platform.post_install_warning;
     if (warn) toast(warn, 'warn');
   } else {
     setOverlay('err', 'd_install_fail', (res && res.msg) || '');
@@ -538,6 +583,7 @@ async function runInstall() {
 }
 
 async function runUninstall() {
+  S.overlayRetry = runUninstall;
   $('modal-uninstall').hidden = true;
   setOverlay('busy', 'd_uninstall_doing');
   const res = await api('/api/driver/uninstall', 'POST');
@@ -554,25 +600,28 @@ async function runUninstall() {
 
 async function init() {
   buildVuMeter();
+  S.overlayRetry = runInstall;
 
-  const [info, settings, platform] = await Promise.all([
-    api('/api/info'), api('/api/settings'), api('/api/platform'),
-  ]);
+  // /api/info is unauthenticated; /api/pair_url hands out the desktop token
+  // that /api/settings and /api/platform require — so it must come first
+  const info = await api('/api/info');
   S.info = info || {};
-  S.settings = settings || {};
-  S.platform = platform || {};
 
-  $('brand-ver').textContent = S.info.version || '';
-  $('about-ver').textContent = S.info.version || '';
-
-  // pairing URL + desktop credential — loopback-only endpoint
   const pair = await api('/api/pair_url');
   if (pair && pair.url) {
     S.pairUrl = pair.url;
     S.desktopToken = pair.desktop_token || '';
   } else {
     S.pairUrl = S.info.url || '';
+    S.desktopToken = '';
   }
+
+  const [settings, platform] = await Promise.all([api('/api/settings'), api('/api/platform')]);
+  S.settings = settings || {};
+  S.platform = (platform && platform.os) ? platform : null;
+
+  $('brand-ver').textContent = S.info.version || '';
+  $('about-ver').textContent = S.info.version || '';
   $('url-text').textContent = S.pairUrl;
 
   applyTheme(S.settings.theme || 'dark');
@@ -602,7 +651,9 @@ async function init() {
 
   // driver
   renderFooter();
-  if (S.platform.driver_installed) {
+  if (!S.platform) {
+    toast(t('d_platform_fail'), 'err');
+  } else if (S.platform.driver_installed) {
     $('btn-uninstall').hidden = false;
     loadDevices();
   } else if (S.platform.is_admin === false) {
@@ -618,6 +669,7 @@ async function init() {
 
   connectSocket();
   updateMicUI();
+  setPhonePill(S.phonePill);  // localize the initial waiting pill right away
 
   /* ---- event wiring ---- */
   $('btn-copy-url').addEventListener('click', () => copyText(S.pairUrl || S.info.url || ''));
@@ -647,7 +699,7 @@ async function init() {
   $('btn-uninstall').addEventListener('click', () => { $('modal-uninstall').hidden = false; });
   $('uninstall-cancel').addEventListener('click', () => { $('modal-uninstall').hidden = true; });
   $('uninstall-confirm').addEventListener('click', runUninstall);
-  $('install-retry').addEventListener('click', runInstall);
+  $('install-retry').addEventListener('click', () => (S.overlayRetry || runInstall)());
 
   $('win-min').addEventListener('click', () => {
     try { window.pywebview.api.minimize(); } catch (e) {}

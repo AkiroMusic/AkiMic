@@ -170,6 +170,8 @@ def create_server(ctx: ServerContext) -> tuple[Flask, SocketIO]:
 
     @app.route("/api/platform")
     def api_platform():
+        if not _mgmt_allowed():
+            return jsonify({"error": "local only"}), 403
         return jsonify({
             "os": "windows",
             "is_admin": ctx.platform.is_admin(),
@@ -180,15 +182,24 @@ def create_server(ctx: ServerContext) -> tuple[Flask, SocketIO]:
             "firewall_ok": ctx.fw_ok,
         })
 
+    def _public_settings() -> dict:
+        """Subset safe for LAN phones / unauthenticated GETs."""
+        return {
+            "lang": ctx.settings.get("lang"),
+            "mobile_gain": ctx.settings.get("mobile_gain"),
+            "persisted": True,
+        }
+
     @app.route("/api/settings", methods=["GET", "POST"])
     def api_settings():
+        full_access = False
         if request.method == "POST":
             patch = _json_object()
             if patch is None:
                 return jsonify({"error": "expected a JSON object"}), 400
             if _is_loopback() and ctx.desktop_token and secrets.compare_digest(
                     request.headers.get("X-AkiMic-Token", ""), ctx.desktop_token):
-                pass  # authenticated desktop: full settings write
+                full_access = True  # authenticated desktop: full settings write
             elif (not _is_loopback() and ctx.pairing_secret
                   and secrets.compare_digest(
                       request.headers.get("X-AkiMic-Pairing-Token", ""),
@@ -204,6 +215,10 @@ def create_server(ctx: ServerContext) -> tuple[Flask, SocketIO]:
                 # every provided field was invalid — say so, don't fake success
                 return jsonify({"error": "all provided settings invalid"}), 400
             persisted = ctx.settings.update(valid)
+        else:
+            full_access = _mgmt_allowed()
+        if not full_access:
+            return jsonify(_public_settings())
         data = ctx.settings.as_dict()
         data["persisted"] = bool(persisted) if request.method == "POST" else True
         return jsonify(data)
@@ -220,10 +235,19 @@ def create_server(ctx: ServerContext) -> tuple[Flask, SocketIO]:
         if not _mgmt_allowed():
             return jsonify({"error": "local only"}), 403
         ok, msg = ctx.platform.uninstall_driver()
-        if ok:
+        # the driver state is authoritative — the uninstaller exit code is
+        # only a candidate. Firewall rules are removed only once the device
+        # is really gone, so a failed uninstall can still retry cleanly.
+        if ok and not ctx.platform.is_driver_installed():
             from . import net
             net.remove_firewall_rules()
-        return jsonify({"success": ok, "msg": msg})
+            return jsonify({"success": True, "msg": msg})
+        if ok:
+            return jsonify({
+                "success": False,
+                "msg": "uninstaller finished but the device is still present (try again or reboot)",
+            })
+        return jsonify({"success": False, "msg": msg})
 
     @app.route("/api/lang", methods=["POST"])
     def api_lang():
@@ -408,26 +432,78 @@ def create_server(ctx: ServerContext) -> tuple[Flask, SocketIO]:
     return app, socketio
 
 
-def start_server_thread(ctx: ServerContext) -> SocketIO:
+def start_server_thread(ctx: ServerContext, listener=None) -> SocketIO:
     """Create the app and run it in a daemon thread; returns the SocketIO
     instance so the caller can emit events (tray mute toggle, ...).
-    Readiness is confirmed separately via net.wait_server_ready()."""
+    Readiness is confirmed separately via net.wait_server_ready().
+
+    The listening socket is created/bound by the caller (or, when omitted,
+    exclusively bound here on ctx.port) and handed to werkzeug via fd — the
+    server never re-binds, so there is no TOCTOU window where another
+    process could grab the port between probe and listen. The original
+    listener is closed after the server dup'd its fd (never detach(), which
+    leaks the descriptor and keeps the port bound after shutdown).
+    """
     app, socketio = create_server(ctx)
+    if listener is None:
+        from . import net
+        _port, listener = net.bind_server_socket(ctx.port, ctx.port)
+
+    ssl_context = "adhoc"
+    if ctx.ssl_cert and ctx.ssl_key:
+        ssl_context = (ctx.ssl_cert, ctx.ssl_key)
+
+    from werkzeug.serving import make_server
+    try:
+        srv = make_server(
+            "0.0.0.0", ctx.port, app, threaded=True,
+            ssl_context=ssl_context, fd=listener.fileno(),
+        )
+    except Exception:
+        # never leave the caller's listener dangling on make_server failure
+        # (e.g. a broken SSL cert/handle error)
+        try:
+            listener.close()
+        except OSError:
+            pass
+        raise
+    # make_server dup'd the fd via socket.fromfd — close our copy
+    listener.close()
+
+    started = threading.Event()
 
     def _run():
-        ssl_context = "adhoc"
-        if ctx.ssl_cert and ctx.ssl_key:
-            ssl_context = (ctx.ssl_cert, ctx.ssl_key)
-        socketio.run(
-            app,
-            host="0.0.0.0",
-            port=ctx.port,
-            ssl_context=ssl_context,
-            debug=False,
-            use_reloader=False,
-            log_output=False,
-            allow_unsafe_werkzeug=True,
-        )
+        started.set()
+        srv.serve_forever()
 
     threading.Thread(target=_run, daemon=True).start()
+    srv._akimic_started = started
+    socketio._akimic_server = srv
     return socketio
+
+
+def stop_server(socketio_obj, timeout: float = 3.0) -> None:
+    """Stop a server started by start_server_thread and release its port.
+
+    Idempotent. shutdown() blocks until serve_forever exits — and blocks
+    forever if serve_forever was never entered — so it runs on a helper
+    thread bounded by `timeout`; server_close() always releases the
+    listening socket so the port can be rebound immediately.
+    """
+    srv = getattr(socketio_obj, "_akimic_server", None)
+    if srv is None:
+        return
+    socketio_obj._akimic_server = None
+    started = getattr(srv, "_akimic_started", None)
+    try:
+        if started is not None and started.is_set():
+            t = threading.Thread(target=srv.shutdown, daemon=True)
+            t.start()
+            t.join(timeout)
+    except Exception:
+        pass
+    finally:
+        try:
+            srv.server_close()
+        except Exception:
+            pass

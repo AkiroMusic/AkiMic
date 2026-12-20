@@ -1,4 +1,4 @@
 """AkiMic — turn your phone into your PC's wireless microphone."""
 
-__version__ = "1.0.2"
+__version__ = "1.0.3"
 APP_NAME = "AkiMic"

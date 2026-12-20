@@ -72,9 +72,24 @@ def _generate(cert_path: str, key_path: str, lan_ip: str) -> None:
         san.append(x509.IPAddress(ipaddress.ip_address(lan_ip)))
     except ValueError:
         pass
-    hostname = socket.gethostname()
+    # hostname is best-effort: non-ASCII machine names (e.g. a Chinese local
+    # account name) are not valid DNS SANs and must not fail cert generation.
+    # The desktop page uses 127.0.0.1 and phones use the LAN IP SAN, so
+    # skipping the hostname entry never weakens trust.
+    try:
+        hostname = socket.gethostname()
+    except OSError:
+        hostname = ""
     if hostname:
-        san.append(x509.DNSName(hostname))
+        try:
+            ascii_host = hostname.encode("idna").decode("ascii")
+        except UnicodeError:
+            ascii_host = ""
+        if ascii_host:
+            try:
+                san.append(x509.DNSName(ascii_host))
+            except ValueError:
+                pass
 
     cert = (
         x509.CertificateBuilder()

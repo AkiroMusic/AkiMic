@@ -13,6 +13,7 @@ const S = {
   mode: 'idle',            // idle | starting | live | muted
   pcState: 'new',
   joined: false,           // false | true | 'rejected' — accepted as mobile?
+  rejectReason: '',
   desktopOnline: false,
   wakeLock: null,
 };
@@ -75,6 +76,13 @@ function releaseWakeLock() {
 const MIC_ON = '<path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/>';
 const MIC_OFF = '<line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="23"/>';
 
+function rejectedText() {
+  // 'busy' is the only reason a second phone gets; everything else
+  // (bad_token / malformed / unknown_role / desktop_auth_failed) means the
+  // pairing link itself is bad.
+  return S.rejectReason === 'busy' ? t('m_busy') : t('m_invalid_link');
+}
+
 function updateUI() {
   const btn = $('mic-btn'), icon = $('mic-icon'), label = $('mic-label');
   if (S.mode === 'idle') {
@@ -105,7 +113,7 @@ function updateUI() {
   const text = $('host-text');
   if (S.joined === 'rejected') {
     dot.className = 'dot bad';
-    text.textContent = t('m_busy');
+    text.textContent = rejectedText();
   } else if (S.desktopOnline) {
     dot.className = 'dot ok';
     text.textContent = t('m_connected');
@@ -296,10 +304,25 @@ async function startMic() {
     if (ctx) { try { ctx.close(); } catch (e2) {} }
     S.stream = null; S.audioCtx = null; S.gainNode = null;
     S.analyser = null; S.dest = null;
-    $('modal-denied').hidden = false;
+    showStartError(e);
     S.mode = 'idle';
     updateUI();
   }
+}
+
+function showStartError(e) {
+  const name = (e && e.name) || '';
+  const title = $('denied-title');
+  const desc = $('denied-desc');
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
+    title.textContent = t('m_denied_title');
+    desc.textContent = t('m_denied_desc');
+  } else {
+    title.textContent = t('m_start_fail_title');
+    const detail = e ? [e.name, e.message].filter(Boolean).join(': ') : '';
+    desc.textContent = t('m_start_fail_desc') + (detail ? ' (' + detail + ')' : '');
+  }
+  $('modal-denied').hidden = false;
 }
 
 function reportMuteState() {
@@ -312,7 +335,8 @@ function toggleMic() {
   if (S.joined !== true || !S.desktopOnline) {
     // not accepted as mobile yet, or the desktop is not online: an offer
     // sent now would be dropped server-side, so refuse to start
-    $('mic-state').textContent = S.joined === 'rejected' ? t('m_busy') : t('m_wait_conn');
+    $('mic-state').textContent = S.joined === 'rejected'
+      ? rejectedText() : t('m_wait_conn');
     return;
   }
   if (S.mode === 'starting') return;
@@ -344,6 +368,7 @@ function connectSocket() {
   socket.on('connect', () => {
     // join FIRST; the offer only goes out once room_state confirms the
     // desktop is online (server drops offers from unjoined SIDs anyway)
+    S.rejectReason = '';
     socket.emit('join', { role: 'mobile', token: PAIRING_TOKEN });
     updateUI();
     reportMuteState();
@@ -352,6 +377,7 @@ function connectSocket() {
   socket.on('room_state', (data) => {
     // received only after a successful join
     S.joined = true;
+    S.rejectReason = '';
     S.desktopOnline = !!(data && data.desktop_online);
     updateUI();
     // desktop came back while we were already capturing: (re)negotiate now
@@ -363,6 +389,7 @@ function connectSocket() {
 
   socket.on('join_rejected', (data) => {
     S.joined = 'rejected';
+    S.rejectReason = (data && data.reason) || 'unknown';
     updateUI();
   });
 

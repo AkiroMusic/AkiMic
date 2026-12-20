@@ -1,0 +1,64 @@
+/* ============================================================
+   Aurora Dusk tokens — Aki Design System
+   Palette matches webui/assets/tokens.css (main pack).
+   ============================================================ */
+:root {
+  --bg-base: #0C1220;
+  --surface-1: #151C2C;
+  --surface-2: #1E2839;
+  --surface-contrast: #060A14;
+  --border: #2B3852;
+  --text-primary: #EEF2F8;
+  --text-secondary: #8C97AC;
+  --text-tertiary: #5A6478;
+  --text-on-contrast: #EEF2F8;
+  --text-on-contrast-secondary: rgba(238, 242, 248, 0.62);
+
+  --accent: #6D82FF;
+  --accent-hover: #8A9BFF;
+  --accent-secondary: #2CC5E0;
+  --accent-tertiary: #F0A0D8;
+  --success: #4FAE8A;
+  --error: #D9695F;
+  --warning: #E8A33D;
+
+  --grad-a: #4860D9;
+  --grad-b: #2CC5E0;
+  --grad-c: #C4A8F5;
+
+  --aurora-1: 30%; --aurora-2: 22%; --aurora-3: 14%; --aurora-4: 10%;
+
+  --shadow-1: 0 1px 2px rgba(2, 6, 16, 0.4), 0 2px 8px rgba(2, 6, 16, 0.18);
+  --shadow-2: 0 2px 6px rgba(2, 6, 16, 0.4), 0 8px 24px rgba(2, 6, 16, 0.28);
+  --shadow-3: 0 4px 12px rgba(2, 6, 16, 0.45), 0 16px 48px rgba(2, 6, 16, 0.38);
+  --shadow-accent: 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent),
+                   0 4px 20px color-mix(in srgb, var(--accent) 18%, transparent);
+  --glow-sm: 0 0 18px color-mix(in srgb, var(--grad-a) 22%, transparent);
+
+  --glass-bg: rgba(21, 28, 44, 0.62);
+  --glass-bg-strong: rgba(21, 28, 44, 0.82);
+  --glass-border: rgba(255, 255, 255, 0.08);
+  --glass-blur: 16px;
+
+  --liquid-bg: rgba(21, 28, 44, 0.60);
+  --liquid-border: rgba(255, 255, 255, 0.09);
+  --specular: rgba(255, 255, 255, 0.10);
+  --inner-shade: rgba(0, 0, 0, 0.22);
+  --bezel-inner-line: rgba(255, 255, 255, 0.045);
+
+  --radius-sm: 10px; --radius-md: 16px; --radius-lg: 24px;
+  --radius-xl: 32px; --radius-full: 999px;
+
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+  --space-6: 24px; --space-8: 32px; --space-12: 48px; --space-16: 64px;
+
+  --ease-default: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+  --duration-hover: 150ms; --duration-spring: 320ms;
+
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Fraunces', Georgia, 'Noto Serif SC', serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+
+  --content-width: 1060px;
+}

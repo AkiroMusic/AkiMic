@@ -222,6 +222,15 @@ def post(path, body=None, token=None, remote="127.0.0.1", pairing=None):
                      environ_base={"REMOTE_ADDR": remote})
 
 
+def get(path, token=None, remote="127.0.0.1", pairing=None):
+    headers = {}
+    if token:
+        headers["X-AkiMic-Token"] = token
+    if pairing:
+        headers["X-AkiMic-Pairing-Token"] = pairing
+    return http.get(path, headers=headers, environ_base={"REMOTE_ADDR": remote})
+
+
 # pair_url: loopback OK, LAN 403
 r = http.get("/api/pair_url", environ_base={"REMOTE_ADDR": "127.0.0.1"})
 check("pair_url from loopback OK", r.status_code == 200 and "desktop_token" in r.get_json())
@@ -256,15 +265,108 @@ r = post("/api/settings", {"desktop_gain": 3.0}, token=None,
 check("settings LAN without pairing token 403", r.status_code == 403)
 r = post("/api/settings", {"desktop_gain": 3.0}, token=None,
          remote="192.168.1.9", pairing=PAIR)
+body = r.get_json() or {}
 check("settings LAN with pairing token cannot write desktop fields",
-      r.status_code == 200 and r.get_json().get("desktop_gain") == 2.0)
+      r.status_code == 200 and ctx3.settings.get("desktop_gain") == 2.0
+      and set(body.keys()) == {"lang", "mobile_gain", "persisted"})
 r = post("/api/settings", {"mobile_gain": 0.5}, token=None,
          remote="192.168.1.9", pairing=PAIR)
+body = r.get_json() or {}
 check("settings LAN with pairing token writes mobile_gain",
-      r.status_code == 200 and r.get_json().get("mobile_gain") == 0.5)
+      r.status_code == 200 and body.get("mobile_gain") == 0.5
+      and set(body.keys()) == {"lang", "mobile_gain", "persisted"})
 r = post("/api/settings", {"mobile_gain": 0.5}, token=None,
          remote="192.168.1.9", pairing="wrong")
 check("settings LAN with wrong pairing token 403", r.status_code == 403)
+
+# settings GET: LAN / unauthenticated loopback get the safe subset only;
+# loopback + desktop token gets the full settings
+r = get("/api/settings", remote="192.168.1.9")
+body = r.get_json() or {}
+check("settings GET from LAN returns safe subset only",
+      r.status_code == 200
+      and set(body.keys()) == {"lang", "mobile_gain", "persisted"}
+      and "desktop_gain" not in body and "theme" not in body
+      and "output_device_id" not in body)
+r = get("/api/settings", token=None, remote="127.0.0.1")
+body = r.get_json() or {}
+check("settings GET loopback without token returns safe subset",
+      r.status_code == 200 and set(body.keys()) == {"lang", "mobile_gain", "persisted"})
+r = get("/api/settings", token=DTOK, remote="127.0.0.1")
+body = r.get_json() or {}
+check("settings GET loopback with desktop token returns full settings",
+      r.status_code == 200 and "desktop_gain" in body and "theme" in body
+      and "output_device_id" in body and body.get("desktop_gain") == 2.0)
+
+
+# platform info: authenticated loopback only (cached driver probe upstream)
+class FakePlatform:
+    driver_display_name = "CABLE Output"
+    driver_match_keyword = "cable input"
+
+    def __init__(self):
+        self.probe_calls = 0
+        self.uninstall_calls = 0
+        self.installed = True
+
+    def is_admin(self):
+        return True
+
+    def is_driver_installed(self):
+        self.probe_calls += 1
+        return self.installed
+
+    def get_post_install_warning(self):
+        return ""
+
+    def uninstall_driver(self):
+        self.uninstall_calls += 1
+        return False, "uninstall failed"
+
+
+ctx3.platform = FakePlatform()
+r = get("/api/platform", remote="192.168.1.9")
+check("/api/platform from LAN 403", r.status_code == 403)
+r = get("/api/platform", token=None, remote="127.0.0.1")
+check("/api/platform loopback without token 403", r.status_code == 403)
+check("/api/platform 403 paths never probe the driver", ctx3.platform.probe_calls == 0)
+r = get("/api/platform", token=DTOK, remote="127.0.0.1")
+body = r.get_json() or {}
+check("/api/platform loopback with desktop token 200",
+      r.status_code == 200 and body.get("driver_installed") is True
+      and body.get("driver_display_name") == "CABLE Output"
+      and body.get("driver_match_keyword") == "cable input"
+      and body.get("is_admin") is True)
+
+# driver uninstall: firewall rules are removed only when the device is
+# actually gone; a failed uninstall must not delete rules
+from akimic import net  # noqa: E402
+
+fw_calls = []
+orig_remove = net.remove_firewall_rules
+net.remove_firewall_rules = lambda *a, **k: (fw_calls.append(a), (True, "removed"))[1]
+try:
+    r = post("/api/driver/uninstall", token=DTOK, remote="127.0.0.1")
+    check("uninstall failure keeps firewall rules",
+          r.status_code == 200 and r.get_json().get("success") is False
+          and fw_calls == [] and ctx3.platform.uninstall_calls == 1)
+
+    # uninstall_driver reports ok but the device is still present
+    ctx3.platform.uninstall_driver = lambda: (True, "uninstalled")
+    ctx3.platform.installed = True
+    r = post("/api/driver/uninstall", token=DTOK, remote="127.0.0.1")
+    check("uninstall ok but device still present: success False, rules kept",
+          r.status_code == 200 and r.get_json().get("success") is False
+          and "still present" in r.get_json().get("msg", "")
+          and fw_calls == [])
+
+    ctx3.platform.installed = False
+    r = post("/api/driver/uninstall", token=DTOK, remote="127.0.0.1")
+    check("uninstall ok and device gone: success True, rules removed",
+          r.status_code == 200 and r.get_json().get("success") is True
+          and fw_calls == [()])
+finally:
+    net.remove_firewall_rules = orig_remove
 tmp3.cleanup()
 
 print(f"\n{'ALL OK' if not failures else f'{len(failures)} FAILURES: {failures}'}")

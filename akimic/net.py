@@ -90,14 +90,47 @@ def wait_server_ready(port: int, timeout: float = 12.0) -> tuple[bool, str]:
     return False, f"server did not become ready within {timeout:.0f}s"
 
 
-def find_free_port(start: int = PORT_RANGE_START, end: int = PORT_RANGE_END) -> int:
+def _bind_listening_socket(port: int, host: str = "0.0.0.0") -> socket.socket:
+    """Create an exclusively-bound listening socket on (host, port).
+
+    On Windows SO_EXCLUSIVEADDRUSE rejects ports already owned by another
+    listener (including 0.0.0.0 + SO_REUSEADDR squatters) — a plain bind
+    would silently succeed and steal/conflict with the existing socket.
+    """
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        s.bind((host, port))
+        s.listen(128)
+        return s
+    except OSError:
+        s.close()
+        raise
+
+
+def bind_server_socket(start: int = PORT_RANGE_START, end: int = PORT_RANGE_END,
+                       host: str = "0.0.0.0") -> tuple[int, socket.socket]:
+    """Exclusively bind the first free port in [start, end] and keep the
+    listening socket open. The caller hands the socket straight to the
+    server (no close-then-rebind race). Raises RuntimeError if none is free."""
     for port in range(start, end + 1):
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            try:
-                s.bind(("0.0.0.0", port))
-                return port
-            except OSError:
-                continue
+        try:
+            return port, _bind_listening_socket(port, host)
+        except OSError:
+            continue
+    raise RuntimeError(f"no free port in range {start}-{end}")
+
+
+def find_free_port(start: int = PORT_RANGE_START, end: int = PORT_RANGE_END) -> int:
+    """Probe for a free port (exclusive bind, then close)."""
+    for port in range(start, end + 1):
+        try:
+            s = _bind_listening_socket(port)
+        except OSError:
+            continue
+        s.close()
+        return port
     raise RuntimeError(f"no free port in range {start}-{end}")
 
 
@@ -151,6 +184,60 @@ def _rule_exists(name: str) -> bool:
     return code == 0 and name in out and "No rules match" not in out
 
 
+_RULE_PROP_KEYS = (
+    "Direction", "Action", "Enabled", "Protocol",
+    "LocalPort", "RemoteIP", "Description",
+)
+
+
+def _parse_rule_properties(out: str) -> list[dict]:
+    """Parse netsh `show rule ... verbose` output into one dict per rule.
+    Tolerant of blank lines and multiple rule sections; lines without a
+    colon (separators, `Ok.`) are ignored."""
+    sections: list[dict] = []
+    current: dict | None = None
+    for raw in out.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("Rule Name:"):
+            current = {}
+            sections.append(current)
+            continue
+        if ":" not in line or current is None:
+            continue
+        key, _, value = line.partition(":")
+        key = key.strip()
+        if key in _RULE_PROP_KEYS:
+            current[key] = value.strip()
+    return sections
+
+
+def _rule_properties(name: str) -> list[dict] | None:
+    """Rule properties from verbose netsh output; None when no such rule
+    exists. `show rule name=<name>` is an exact-name match."""
+    code, out = _netsh(["show", "rule", f"name={name}", "verbose"])
+    if code != 0 or "No rules match" in out:
+        return None
+    sections = _parse_rule_properties(out)
+    return sections or None
+
+
+def _rule_matches(props: dict, proto: str, port: str, desc: str) -> bool:
+    """True only when a rule carries exactly the properties we manage:
+    inbound allow, enabled, our protocol/port, LocalSubnet scope and our
+    expected description. Missing fields never match."""
+    return (
+        props.get("Direction", "").lower() == "in"
+        and props.get("Action", "").lower() == "allow"
+        and props.get("Enabled", "").lower() == "yes"
+        and props.get("Protocol", "").lower() == proto.lower()
+        and props.get("LocalPort", "") == port
+        and props.get("RemoteIP", "").lower() == "localsubnet"
+        and props.get("Description", "") == desc
+    )
+
+
 def ensure_firewall_rules() -> tuple[bool, str, tuple[str, ...]]:
     """Allow phone→PC traffic: TCP 5000-5100 for the signaling server and
     UDP ephemeral ports for WebRTC ICE (WebView2 binds them when the phone
@@ -158,6 +245,11 @@ def ensure_firewall_rules() -> tuple[bool, str, tuple[str, ...]]:
     connection, and cancelling it blocks the audio stream entirely).
     Both rules are scoped to the local subnet. Per-rule idempotent, so a
     partial previous run is completed rather than wiped and rebuilt.
+
+    Existing rules are validated by property (direction/action/enabled/
+    protocol/port/RemoteIP/description) — a stale rule that does not match
+    (e.g. an older RemoteIP=Any build) is replaced so the LAN-only promises
+    actually hold. Replaced rules are not reported in created_names.
 
     Returns (ok, message, created_names) — created_names lets the caller
     roll back ONLY the rules this boot created, never pre-existing ones.
@@ -173,9 +265,18 @@ def ensure_firewall_rules() -> tuple[bool, str, tuple[str, ...]]:
     parts = []
     created: list[str] = []
     for name, proto, port, desc in rules:
-        if _rule_exists(name):
+        existing = _rule_properties(name)
+        if existing is not None and all(_rule_matches(p, proto, port, desc) for p in existing):
             parts.append(f"{proto}: present")
             continue
+
+        migrated = existing is not None
+        if migrated:
+            code, out = _netsh(["delete", "rule", f"name={name}"])
+            if code != 0:
+                ok = False
+                parts.append(f"{proto}: FAILED ({out.strip()[:80]})")
+                continue
         code, out = _netsh([
             "add", "rule", f"name={name}",
             "dir=in", "action=allow", f"protocol={proto}",
@@ -184,8 +285,11 @@ def ensure_firewall_rules() -> tuple[bool, str, tuple[str, ...]]:
             f"description={desc}",
         ])
         if code == 0:
-            created.append(name)
-            parts.append(f"{proto}: added")
+            if not migrated:
+                created.append(name)
+                parts.append(f"{proto}: added")
+            else:
+                parts.append(f"{proto}: migrated")
         else:
             ok = False
             parts.append(f"{proto}: FAILED ({out.strip()[:80]})")

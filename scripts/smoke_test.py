@@ -28,8 +28,8 @@ CTX.check_hostname = False
 CTX.verify_mode = ssl.CERT_NONE
 
 
-def fetch(url):
-    req = urllib.request.Request(url)
+def fetch(url, headers=None):
+    req = urllib.request.Request(url, headers=headers or {})
     with urllib.request.urlopen(req, context=CTX, timeout=10) as res:
         body = res.read()
         return res.status, body
@@ -55,28 +55,46 @@ def main():
             os._exit(1)
 
         base = f"https://127.0.0.1:{port}"
+
+        # /api/pair_url is the only unauthenticated loopback endpoint that
+        # hands out the desktop token; everything else from /api/platform to
+        # full /api/settings requires X-AkiMic-Token.
+        try:
+            _, pair_body = fetch(base + "/api/pair_url")
+            pair = json.loads(pair_body)
+            token = pair.get("desktop_token", "")
+            ok = (len(token) >= 32 and pair.get("url", "").startswith("https://")
+                  and "?p=" in pair.get("url", ""))
+            print(f"{'PASS' if ok else 'FAIL'}  /api/pair_url (token+url shape)")
+            if not ok:
+                failures += 1
+        except Exception as e:
+            print(f"FAIL  /api/pair_url: {e}")
+            token = ""
+            failures += 1
+
         checks = [
-            ("/", "mobile page"),
-            ("/desktop", "desktop page"),
-            ("/api/info", "info api"),
-            ("/api/platform", "platform api"),
-            ("/api/settings", "settings api"),
-            ("/api/pair_url", "pair url (loopback)"),
-            ("/assets/tokens.css", "tokens css"),
-            ("/assets/desktop.css", "desktop css"),
-            ("/assets/desktop.js", "desktop js"),
-            ("/assets/mobile.css", "mobile css"),
-            ("/assets/mobile.js", "mobile js"),
-            ("/assets/fonts/PlusJakartaSans.woff2", "font"),
-            ("/vendor/socket.io.min.js", "socket.io vendor"),
-            ("/vendor/qrcode.min.js", "qrcode vendor"),
-            ("/lang/en_us.json", "en lang"),
-            ("/lang/zh_cn.json", "zh lang"),
+            ("/", "mobile page", None),
+            ("/desktop", "desktop page", None),
+            ("/api/info", "info api", None),
+            ("/api/platform", "platform api", {"X-AkiMic-Token": token}),
+            ("/api/settings", "settings api", {"X-AkiMic-Token": token}),
+            ("/api/pair_url", "pair url (loopback)", None),
+            ("/assets/tokens.css", "tokens css", None),
+            ("/assets/desktop.css", "desktop css", None),
+            ("/assets/desktop.js", "desktop js", None),
+            ("/assets/mobile.css", "mobile css", None),
+            ("/assets/mobile.js", "mobile js", None),
+            ("/assets/fonts/PlusJakartaSans.woff2", "font", None),
+            ("/vendor/socket.io.min.js", "socket.io vendor", None),
+            ("/vendor/qrcode.min.js", "qrcode vendor", None),
+            ("/lang/en_us.json", "en lang", None),
+            ("/lang/zh_cn.json", "zh lang", None),
         ]
 
-        for path, label in checks:
+        for path, label, headers in checks:
             try:
-                status, body = fetch(base + path)
+                status, body = fetch(base + path, headers)
                 ok = status == 200 and len(body) > 0
                 print(f"{'PASS' if ok else 'FAIL'}  {path}  ({label}, {status}, {len(body)}B)")
                 if not ok:
@@ -84,6 +102,31 @@ def main():
             except Exception as e:
                 print(f"FAIL  {path}  ({label}): {e}")
                 failures += 1
+
+        # unauthenticated platform probe is rejected; unauthenticated settings
+        # GET returns only the safe subset (never desktop_gain/theme/output)
+        try:
+            _, raw = fetch(base + "/api/settings")
+            subset = json.loads(raw)
+            ok = set(subset.keys()) == {"lang", "mobile_gain", "persisted"}
+            print(f"{'PASS' if ok else 'FAIL'}  /api/settings without token -> safe subset ({sorted(subset.keys())})")
+            if not ok:
+                failures += 1
+        except Exception as e:
+            print(f"FAIL  /api/settings without token: {e}")
+            failures += 1
+        try:
+            fetch(base + "/api/platform")
+            print("FAIL  /api/platform without token (got 200!)")
+            failures += 1
+        except urllib.error.HTTPError as e:
+            ok = e.code == 403
+            print(f"{'PASS' if ok else 'FAIL'}  /api/platform without token rejected (403, got {e.code})")
+            if not ok:
+                failures += 1
+        except Exception as e:
+            print(f"FAIL  /api/platform without token: {e}")
+            failures += 1
 
         # lang key parity check
         try:
