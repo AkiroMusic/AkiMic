@@ -1,6 +1,5 @@
 # AkiMic — Wireless Microphone for Windows
 
-[![Website](https://img.shields.io/badge/site-akiromusic.github.io-6D82FF)](https://akiromusic.github.io/AkiMic/)
 [![Release](https://img.shields.io/github/v/release/AkiroMusic/AkiMic?style=flat-square&label=Latest%20Release&color=6C8CFF)](https://github.com/AkiroMusic/AkiMic/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-2CC5E0?style=flat-square)](https://github.com/AkiroMusic/AkiMic)
 [![License](https://img.shields.io/badge/license-GPL--3.0-6C8CFF?style=flat-square)](LICENSE)
